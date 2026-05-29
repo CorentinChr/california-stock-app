@@ -1,73 +1,61 @@
-# React + TypeScript + Vite
+# Tableau de Bord - Gestion des Stocks d'Imprimés
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Application web conçue pour simplifier et centraliser la gestion des stocks de documents imprimés (flyers, cartes de visite, guides pratiques, etc.) pour plusieurs entités au sein de l'entreprise.
 
-Currently, two official plugins are available:
+## Fonctionnalités
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- **Gestion multi-entités :** Suivi séparé par entité au sein de l'entreprise.
+- **Suivi en temps réel :** Calcul automatique du stock réel, du stock en commande et du stock prévisionnel.
+- **Actions rapides :** Bouton de validation en un clic pour réceptionner les commandes partielles ou totales.
+- **Historique détaillé :** Traçabilité complète de chaque mouvement (retrait, commande, perte, ajout manuel) avec horodatage, code couleur et commentaires.
+- **Synchronisation Live :** Mise à jour instantanée des données sur tous les écrans connectés grâce aux WebSockets.
 
-## React Compiler
+## Stack Technique
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+- **Frontend :** [React](https://reactjs.org/) + [TypeScript](https://www.typescriptlang.org/)
+- **Build Tool :** [Vite](https://vitejs.dev/)
+- **Styling :** [Tailwind CSS](https://tailwindcss.com/)
+- **Backend & Base de données :** [Supabase](https://supabase.com/) (PostgreSQL + Realtime)
+- **Hébergement :** [Vercel](https://vercel.com/)
 
-## Expanding the ESLint configuration
+## Installation en local
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+Si vous souhaitez faire tourner ce projet sur votre machine, suivez ces étapes :
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+### 1. Cloner le dépôt
 
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```bash
+git clone [https://github.com/VOTRE_PSEUDO/VOTRE_NOM_DE_REPO.git](https://github.com/VOTRE_PSEUDO/VOTRE_NOM_DE_REPO.git)
+cd VOTRE_NOM_DE_REPO
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+### 2. Installer les dépendances
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
-
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```bash
+npm install
 ```
+
+### 3. Configurer les variables d'environnement
+
+Créez un fichier `.env` à la racine du projet et ajoutez vos clés Supabase (assurez-vous que ce fichier est bien ignoré par Git) :
+
+```env
+VITE_SUPABASE_URL=[https://votre-id-projet.supabase.co](https://votre-id-projet.supabase.co)
+VITE_SUPABASE_ANON_KEY=votre-cle-anonyme-publique
+```
+
+### 4. Lancer le serveur de développement
+
+```bash
+npm run dev
+```
+
+L'application sera accessible sur `http://localhost:5173`.
+
+## Structure de la base de données (Supabase)
+
+L'application repose sur 3 tables principales :
+
+1. **`entites`** : Les différentes marques ou sociétés (Cap, California...).
+2. **`documents`** : L'inventaire des imprimés liés à chaque entité.
+3. **`mouvements_stock`** : L'historique immuable de chaque variation de stock.
