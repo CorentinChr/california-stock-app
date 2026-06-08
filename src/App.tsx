@@ -29,6 +29,13 @@ type TypeOperationUI =
   | "PERTE"
   | "AJOUT_MANUEL";
 
+// Utilitaire pour formater la date actuelle au format attendu par <input type="datetime-local">
+const getLocalDatetimeStr = () => {
+  const now = new Date();
+  const tzOffset = now.getTimezoneOffset() * 60000; // Décalage du fuseau horaire en millisecondes
+  return new Date(now.getTime() - tzOffset).toISOString().slice(0, 16);
+};
+
 function App() {
   const [entites, setEntites] = useState<Entite[]>([]);
   const [loading, setLoading] = useState(true);
@@ -40,6 +47,7 @@ function App() {
   const [operation, setOperation] = useState<TypeOperationUI>("RETRAIT");
   const [quantite, setQuantite] = useState<number | "">("");
   const [commentaire, setCommentaire] = useState("");
+  const [dateOperation, setDateOperation] = useState(""); //Permet de mettre une date personnalisée
 
   // Modale d'historique
   const [isHistoriqueOpen, setIsHistoriqueOpen] = useState(false);
@@ -82,7 +90,71 @@ function App() {
     setLoading(false);
   }
 
-  // --- Fonction de suppression ---
+  // --- Suppression intelligente d'une ligne d'historique ---
+  async function supprimerMouvement(mvt: Mouvement) {
+    if (!docHistorique) return;
+
+    const confirmer = window.confirm(
+      `Voulez-vous supprimer cette opération ?\n\nLe stock sera automatiquement recalculé pour annuler cette action.`,
+    );
+    if (!confirmer) return;
+
+    // 1. Calcul du nouveau stock (Annulation de l'opération)
+    let nouveauStockReel = docHistorique.stock_reel;
+    let nouveauStockCommande = docHistorique.stock_en_commande;
+
+    if (mvt.type_operation === "COMMANDE") {
+      nouveauStockCommande = Math.max(0, nouveauStockCommande - mvt.quantite);
+    } else if (mvt.type_operation === "RECEPTION") {
+      nouveauStockReel = Math.max(0, nouveauStockReel - mvt.quantite);
+      nouveauStockCommande += mvt.quantite;
+    } else if (
+      mvt.type_operation === "RETRAIT" ||
+      mvt.type_operation === "PERTE"
+    ) {
+      // Pour une perte ou un retrait annulé, on remet le stock
+      nouveauStockReel += mvt.quantite;
+    } else if (mvt.type_operation === "AJOUT_MANUEL") {
+      nouveauStockReel = Math.max(0, nouveauStockReel - mvt.quantite);
+    }
+
+    // 2. Mise à jour du document avec les stocks corrigés
+    const { error: errDoc } = await supabase
+      .from("documents")
+      .update({
+        stock_reel: nouveauStockReel,
+        stock_en_commande: nouveauStockCommande,
+      })
+      .eq("id", docHistorique.id);
+
+    if (errDoc) {
+      alert("Erreur lors de la mise à jour du document.");
+      return;
+    }
+
+    // 3. Suppression de la ligne dans l'historique
+    const { error: errDel } = await supabase
+      .from("mouvements_stock")
+      .delete()
+      .eq("id", mvt.id);
+
+    if (errDel) {
+      console.error("Erreur suppression historique :", errDel);
+      alert("Erreur lors de la suppression du mouvement.");
+    } else {
+      // Rafraîchir les données
+      fetchData();
+      // Mettre à jour l'état local de la modale historique
+      const updatedDoc = {
+        ...docHistorique,
+        stock_reel: nouveauStockReel,
+        stock_en_commande: nouveauStockCommande,
+      };
+      setDocHistorique(updatedDoc);
+      ouvrirHistorique(updatedDoc);
+    }
+  }
+
   async function supprimerDocument(doc: Document) {
     const confirmer = window.confirm(
       `ATTENTION : Voulez-vous vraiment supprimer définitivement le document "${doc.nom}" ? \n\nCette action est irréversible et effacera également tout son historique.`,
@@ -93,17 +165,15 @@ function App() {
       .from("documents")
       .delete()
       .eq("id", doc.id);
-
     if (error) {
       console.error("Erreur lors de la suppression :", error);
       alert("Erreur lors de la suppression du document.");
     } else {
       fermerHistorique();
-      fetchData(); // Met à jour le tableau
+      fetchData();
     }
   }
 
-  // --- Fonctions existantes ---
   async function validerAjoutDocument(e: React.FormEvent) {
     e.preventDefault();
     if (!entiteCibleId || !nouveauDocNom.trim()) return;
@@ -159,11 +229,13 @@ function App() {
     setHistorique([]);
   }
 
+  // --- NOUVEAU : Prise en charge de la date personnalisée ---
   async function enregistrerMouvement(
     docActuel: Document,
     typeOpUI: TypeOperationUI,
     qte: number,
     com: string,
+    dateOpStr: string,
   ) {
     let nouveauStockReel = docActuel.stock_reel;
     let nouveauStockCommande = docActuel.stock_en_commande;
@@ -191,14 +263,18 @@ function App() {
         stock_en_commande: nouveauStockCommande,
       })
       .eq("id", docActuel.id);
+
     if (errDoc) return alert("Erreur mise à jour document.");
 
+    // Insertion avec la date choisie par l'utilisateur
     const { error: errMvmt } = await supabase.from("mouvements_stock").insert({
       document_id: docActuel.id,
       type_operation: dbTypeOperation,
       quantite: qte,
       commentaire: commentaireFinal,
+      date_operation: new Date(dateOpStr).toISOString(), // Conversion au format base de données
     });
+
     if (errMvmt) console.error("Erreur historique :", errMvmt);
     else fetchData();
   }
@@ -211,22 +287,32 @@ function App() {
       )
     )
       return;
+
+    // Pour une action rapide, on prend l'heure exacte du clic
     await enregistrerMouvement(
       doc,
       "RECEPTION",
       doc.stock_en_commande,
       "Réception complète validée",
+      getLocalDatetimeStr(),
     );
   }
 
   async function validerFormulaire(e: React.FormEvent) {
     e.preventDefault();
-    if (!documentSelectionne || !quantite || Number(quantite) <= 0) return;
+    if (
+      !documentSelectionne ||
+      !quantite ||
+      Number(quantite) <= 0 ||
+      !dateOperation
+    )
+      return;
     await enregistrerMouvement(
       documentSelectionne,
       operation,
       Number(quantite),
       commentaire,
+      dateOperation,
     );
     fermerModal();
   }
@@ -236,6 +322,7 @@ function App() {
     setOperation("RETRAIT");
     setQuantite("");
     setCommentaire("");
+    setDateOperation(getLocalDatetimeStr()); // Initialise avec la date/heure de l'instant T
     setIsModalOpen(true);
   }
 
@@ -411,7 +498,6 @@ function App() {
                 &times;
               </button>
             </div>
-
             <form onSubmit={validerAjoutDocument} className="p-6 space-y-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -468,7 +554,6 @@ function App() {
                 &times;
               </button>
             </div>
-
             <form onSubmit={validerFormulaire} className="p-6 space-y-4">
               <p className="text-sm text-gray-600 mb-4">
                 Document :{" "}
@@ -476,6 +561,20 @@ function App() {
                   {documentSelectionne.nom}
                 </span>
               </p>
+
+              {/* NOUVEAU : Champ Date d'opération */}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Date et heure de l'opération
+                </label>
+                <input
+                  type="datetime-local"
+                  required
+                  value={dateOperation}
+                  onChange={(e) => setDateOperation(e.target.value)}
+                  className="w-full border border-gray-300 rounded-md shadow-sm px-3 py-2 text-sm focus:ring-blue-500 focus:border-blue-500 bg-gray-50"
+                />
+              </div>
 
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -562,7 +661,6 @@ function App() {
             className="bg-white rounded-xl shadow-xl w-full max-w-3xl overflow-hidden flex flex-col max-h-[80vh] cursor-default"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* L'en-tête de la modale avec le nouveau bouton rouge */}
             <div className="px-6 py-4 border-b border-gray-100 flex justify-between items-center bg-gray-50 shrink-0">
               <div>
                 <h3 className="text-lg font-semibold text-gray-800">
@@ -609,6 +707,9 @@ function App() {
                       <th className="px-6 py-3 font-medium border-b">
                         Commentaire
                       </th>
+                      <th className="px-6 py-3 font-medium border-b text-right">
+                        Action
+                      </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100">
@@ -639,6 +740,30 @@ function App() {
                         </td>
                         <td className="px-6 py-3 text-sm text-gray-600 italic">
                           {mvt.commentaire || "-"}
+                        </td>
+
+                        {/* NOUVEAU : Bouton pour supprimer une ligne spécifique */}
+                        <td className="px-6 py-3 text-sm text-right">
+                          <button
+                            onClick={() => supprimerMouvement(mvt)}
+                            className="text-gray-400 hover:text-red-600 transition-colors p-1"
+                            title="Supprimer et annuler cette opération"
+                          >
+                            <svg
+                              xmlns="http://www.w3.org/2000/svg"
+                              className="h-4 w-4"
+                              fill="none"
+                              viewBox="0 0 24 24"
+                              stroke="currentColor"
+                            >
+                              <path
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                strokeWidth={2}
+                                d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                              />
+                            </svg>
+                          </button>
                         </td>
                       </tr>
                     ))}
